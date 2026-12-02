@@ -160,12 +160,18 @@
             position: mapPosition,
             anchor: 'center',
             content: '<div class="my-location-dot" aria-label="我的位置"></div>',
-            title: '我的位置'
+            title: name || '我的位置'
           });
           map.add(myMarker);
         } else {
           myMarker.setPosition(mapPosition);
         }
+        // 本机标记也显示昵称；之前版本只给远端标记设置了 Label。
+        myMarker.setTitle(name || '我的位置');
+        myMarker.setLabel({
+          direction: 'top',
+          content: '<span class="person-label">' + escapeHtml(name || '我') + '</span>'
+        });
 
         const radius = Math.max(5, Math.min(accuracy, 1000));
         if (!myCircle) {
@@ -309,6 +315,13 @@
       }
       name = value;
       sessionStorage.setItem(NAME_KEY, name);
+      if (myMarker) {
+        myMarker.setTitle(name);
+        myMarker.setLabel({
+          direction: 'top',
+          content: '<span class="person-label">' + escapeHtml(name) + '</span>'
+        });
+      }
       toggle.disabled = false;
       saveName.textContent = '修改';
       setStatus(latestPosition
@@ -320,6 +333,12 @@
       if (sharing) stopSharing();
       else startSharing();
     });
+
+    // 定时重发最近位置：即使用户静止不动，新加入的设备也能收到其位置。
+    // 远端标记 30 秒过期，因此每 10 秒发送一次心跳位置。
+    setInterval(() => {
+      if (sharing && subscribed && latestPosition) publishLatestPosition();
+    }, 10000);
 
     // 清理远端超过有效期的标记；本机标记不受影响。
     setInterval(() => {
@@ -360,50 +379,50 @@
     }
 
     // 共享服务只负责远端订阅/发布，不控制本机 GPS 是否运行。
+    // 订阅放在 connect.onSuccess 中执行，避免依赖不同 SDK 版本的 CONNECT 事件触发时序。
+    function subscribeLocationChannel() {
+      if (!goeasy || subscribed) return;
+      setStatus('GoEasy 已连接，正在订阅位置共享频道…');
+      goeasy.pubsub.subscribe({
+        channel: CHANNEL,
+        onMessage: message => {
+          console.log('[LocationShare] 收到频道消息：', message);
+          receiveRemote(message);
+        },
+        onSuccess: () => {
+          subscribed = true;
+          setStatus(sharing
+            ? '共享频道订阅成功，正在共享位置。'
+            : '共享频道订阅成功；本机定位正常，尚未开启共享。');
+          if (sharing && latestPosition) publishLatestPosition();
+        },
+        onFailed: error => {
+          subscribed = false;
+          setStatus('共享频道订阅失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查 GoEasy 应用、频道和 Key 权限'));
+          console.error('[LocationShare] subscribe failed:', error);
+        }
+      });
+    }
+
     if (!window.GoEasy) {
       setStatus('GoEasy SDK 加载失败；本机地图定位仍可独立使用。');
     } else {
-      goeasy = GoEasy.getInstance({ appkey: GOEASY_APPKEY, host: GOEASY_HOST, modules: ['pubsub'] });
-      goeasy.on(GoEasy.EVENT.CONNECT, () => {
-        connected = true;
-        goeasy.pubsub.subscribe({
-          channel: CHANNEL,
-          onMessage: receiveRemote,
-          onSuccess: () => {
-            subscribed = true;
-            if (sharing && latestPosition) publishLatestPosition();
-            if (!latestPosition) setStatus('共享服务已连接，正在等待本机 GPS 定位。');
-            else if (!sharing) setStatus('地图与共享服务已连接；本机定位正常，尚未开启共享。');
-          },
-          onFailed: error => {
-            subscribed = false;
-            setStatus('共享频道订阅失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查频道配置'));
-          }
-        });
-      });
-      goeasy.on(GoEasy.EVENT.CONNECT_FAILED, error => {
-        connected = false;
-        subscribed = false;
-        setStatus('共享服务连接失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查网络') + '；本机定位不受影响。');
-      });
-      goeasy.on(GoEasy.EVENT.DISCONNECT, () => {
-        connected = false;
-        subscribed = false;
-        if (sharing) {
-          setStatus('共享服务连接中断；共享状态保留，等待服务恢复。本机定位继续运行。');
-        } else {
-          setStatus('共享服务连接中断；本机定位继续运行。');
-        }
+      goeasy = GoEasy.getInstance({
+        appkey: GOEASY_APPKEY,
+        host: GOEASY_HOST,
+        modules: ['pubsub']
       });
       goeasy.connect({
         onSuccess: () => {
           connected = true;
-          setStatus('GoEasy 已连接，正在订阅共享频道…');
+          console.log('[LocationShare] GoEasy connected.');
+          subscribeLocationChannel();
         },
         onFailed: error => {
           connected = false;
           subscribed = false;
-          setStatus('GoEasy 连接失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '') + '；本机定位不受影响。');
+          setStatus('GoEasy 连接失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查网络、Host 和 AppKey') + '；本机定位不受影响。');
+          console.error('[LocationShare] connect failed:', error);
         }
       });
     }

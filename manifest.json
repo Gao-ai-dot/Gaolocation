@@ -1,10 +1,12 @@
 {
+  "id": "./",
   "name": "多人位置共享",
   "short_name": "位置共享",
-  "description": "由用户主动开启的实时位置共享",
+  "description": "打开后自动定位本机；仅在用户主动开启后共享位置",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#1769aa"
+  "theme_color": "#1769aa",
+  "lang": "zh-CN"
 }
