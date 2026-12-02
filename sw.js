@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'location-share-shell-v1';
+const CACHE = 'location-share-shell-v2';
 const SHELL = ['./', './index.html', './manifest.json'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
