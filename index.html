@@ -20,12 +20,12 @@
     window._AMapSecurityConfig = { securityJsCode: 'f1da48015345c6919a90d97f03a85abb' };
   </script>
   <script src="https://webapi.amap.com/loader.js"></script>
-  <script src="https://cdn.goeasy.io/goeasy-2.13.24.min.js"></script>
+  <script src="./goeasy-lite.min.js"></script>
 </head>
 <body>
   <div id="map" aria-label="共享位置地图"></div>
   <section class="panel" aria-live="polite">
-    <div id="status-list" aria-live="polite" style="margin:0 0 8px;font-size:13px;line-height:1.55"><div id="status">状态：正在启动…</div><div id="conn-status">GoEasy：正在连接…</div><div id="sub-status">频道：等待连接</div><div id="send-status">发送：尚未开始</div><div id="peer-status">对方位置：尚未收到</div></div>
+    <p id="status">正在连接地图和共享服务…</p>
     <p id="privacy">先设置昵称，再点击开始共享。只有开启后浏览器才请求定位并向频道发送位置；频道订阅者能看到位置。请仅与可信的人共享。</p>
     <div id="nick-row"><input id="nickname" maxlength="24" autocomplete="nickname" placeholder="进入前设置昵称" aria-label="昵称"><button id="save-name" type="button">进入</button></div>
     <button id="toggle" type="button" disabled>开始共享</button>
@@ -45,12 +45,10 @@
     nameInput.value=name; toggle.disabled=!name; if(name)saveName.textContent='修改';
     function deviceId(){try{let id=localStorage.getItem(ID_KEY);if(!id){id=crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(ID_KEY,id)}return id}catch(_){return Math.random().toString(36).slice(2)+Date.now().toString(36)}}
     const myId=deviceId();
-    const connEl=document.getElementById('conn-status'),subEl=document.getElementById('sub-status'),sendEl=document.getElementById('send-status'),peerEl=document.getElementById('peer-status');
-    function status(s){statusEl.textContent='状态：'+s}
+    function status(s){statusEl.textContent=s}
     function valid(d){return d&&typeof d.id==='string'&&d.id.length<=100&&typeof d.nickname==='string'&&d.nickname.trim()&&d.nickname.length<=24&&Number.isFinite(d.lat)&&d.lat>=-90&&d.lat<=90&&Number.isFinite(d.lng)&&d.lng>=-180&&d.lng<=180&&Number.isFinite(d.accuracy)&&d.accuracy>=0&&d.accuracy<=100000&&Number.isFinite(d.updateTime)&&Math.abs(Date.now()-d.updateTime)<300000}
     function receive(message){
       let d;try{d=JSON.parse(message.content)}catch(_){return}if(!valid(d)||!map)return;
-      if(d.id!==myId)peerEl.textContent='对方位置：已收到 '+d.nickname;
       let e=markers.get(d.id);
       if(!e){e={marker:new AMap.Marker({position:[d.lng,d.lat],anchor:'center',offset:new AMap.Pixel(0,0),content:'<div style="width:16px;height:16px;border:3px solid white;border-radius:50%;background:#1976d2;box-shadow:0 1px 5px #0008"></div>'}),receivedAt:0,updateTime:0};map.add(e.marker);markers.set(d.id,e)}
       if(d.updateTime<e.updateTime)return;
@@ -65,7 +63,7 @@
       });
     }
     function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-    function send(lat,lng,accuracy){if(!sharing)return;if(!subscribed){sendEl.textContent='发送：失败，频道尚未订阅';return}sendEl.textContent='发送：正在发送…';goeasy.pubsub.publish({channel:CHANNEL,message:JSON.stringify({id:myId,nickname:name,lat,lng,accuracy,updateTime:Date.now()}),onSuccess:()=>{sendEl.textContent='发送：成功，已发送位置'},onFailed:e=>{sendEl.textContent='发送：失败 '+(e.errorCode||e.code||e.content||'请检查网络')}})}
+    function send(lat,lng,accuracy){if(!sharing||!subscribed)return;goeasy.pubsub.publish({channel:CHANNEL,message:JSON.stringify({id:myId,nickname:name,lat,lng,accuracy,updateTime:Date.now()}),onSuccess:()=>{},onFailed:e=>status('发送失败：'+(e.errorCode||'请检查网络'))})}
     function stop(reason){sharing=false;if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}toggle.textContent='开始共享';toggle.classList.remove('stop');status(reason||'已停止共享。')}
     function start(){if(!navigator.geolocation){status('浏览器不支持定位。');return}if(!isSecureContext){status('定位需要通过 HTTPS 访问。');return}if(!sharing){sharing=true;toggle.textContent='停止共享';toggle.classList.add('stop');status('正在获取定位…');watchId=navigator.geolocation.watchPosition(p=>{if(!sharing)return;const lat=p.coords.latitude,lng=p.coords.longitude,accuracy=Number.isFinite(p.coords.accuracy)?p.coords.accuracy:1000,t=Date.now();receive({content:JSON.stringify({id:myId,nickname:name,lat,lng,accuracy,updateTime:t})});status('定位估算精度约 '+Math.round(accuracy)+' 米');send(lat,lng,accuracy)},e=>stop(e.code===1?'未获得定位权限。':e.code===2?'暂时无法获取位置。':'定位超时，请重试。'),{enableHighAccuracy:true,timeout:20000,maximumAge:0})}}
     saveName.addEventListener('click',()=>{const v=nameInput.value.trim().replace(/[<>]/g,'').slice(0,24);if(!v){status('请先填写昵称。');nameInput.focus();return}name=v;sessionStorage.setItem('location-share-nickname',name);toggle.disabled=false;saveName.textContent='修改';status('昵称已设置。点击开始共享后才会发送位置。')});
@@ -77,9 +75,9 @@
     }).catch(()=>status('高德地图加载失败，请检查 Key、安全密钥和域名白名单。'));
     if(!window.GoEasy){status('GoEasy SDK 加载失败。');return}
     goeasy=GoEasy.getInstance({appkey:GOEASY_APPKEY,host:GOEASY_HOST,modules:['pubsub']});
-    goeasy.on(GoEasy.EVENT.CONNECT,()=>{connEl.textContent='GoEasy：连接成功';subEl.textContent='频道：正在订阅…';goeasy.pubsub.subscribe({channel:CHANNEL,onMessage:receive,onSuccess:()=>{subscribed=true;subEl.textContent='频道：订阅成功';status('共享服务已就绪');if(sharing&&watchId===null)start()},onFailed:e=>{subscribed=false;subEl.textContent='频道：订阅失败 '+(e.errorCode||e.code||e.content||'')}})});
-    goeasy.on(GoEasy.EVENT.CONNECT_FAILED,e=>{subscribed=false;connEl.textContent='GoEasy：连接失败 '+(e.errorCode||e.code||e.content||'')});
-    goeasy.on(GoEasy.EVENT.DISCONNECT,()=>{subscribed=false;connEl.textContent='GoEasy：连接断开';subEl.textContent='频道：未订阅';if(sharing)stop('连接中断，已停止定位。');else status('共享服务连接中断。')});goeasy.connect();
+    goeasy.on(GoEasy.EVENT.CONNECT,()=>{goeasy.pubsub.subscribe({channel:CHANNEL,onMessage:receive,onSuccess:()=>{subscribed=true;status('地图与共享服务已连接；位置共享尚未开启。');if(sharing&&watchId===null)start()},onFailed:e=>{subscribed=false;status('频道订阅失败：'+(e.errorCode||''))}})});
+    goeasy.on(GoEasy.EVENT.CONNECT_FAILED,e=>{subscribed=false;status('GoEasy 连接失败：'+(e.errorCode||''))});
+    goeasy.on(GoEasy.EVENT.DISCONNECT,()=>{subscribed=false;if(sharing)stop('连接中断，已停止定位。');else status('共享服务连接中断。')});goeasy.connect();
     if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
   })();
   </script>
