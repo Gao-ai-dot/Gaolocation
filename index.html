@@ -4,81 +4,423 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1769aa">
-  <meta name="description" content="仅在用户主动开启后共享位置">
+  <meta name="description" content="打开后自动定位本机；仅在用户主动开启后共享位置">
   <link rel="manifest" href="./manifest.json">
   <title>位置共享</title>
   <style>
-    *{box-sizing:border-box}html,body,#map{height:100%;width:100%;margin:0}body{font:16px system-ui,sans-serif;color:#18212b}
-    #map{background:#e8edf1}.panel{position:absolute;z-index:1000;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;max-width:440px;margin:auto;padding:12px;background:#fff;border-radius:12px;box-shadow:0 2px 14px #0003}
-    #status{margin:0 0 8px;font-size:14px;line-height:1.4}#privacy{font-size:12px;line-height:1.4;margin:0 0 9px;color:#394553}
-    #nick-row{display:flex;gap:8px;margin:8px 0}#nickname{min-width:0;flex:1;padding:9px;border:1px solid #aab4bf;border-radius:8px;font-size:15px}
-    button{border:0;border-radius:8px;padding:9px 14px;background:#1769aa;color:white;font-weight:600;font-size:15px}button[disabled]{opacity:.5}button.stop{background:#a52d2d}
-    .person-label{padding:2px 6px;border:1px solid #1976d2;border-radius:5px;background:#fff;color:#17212b;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 1px 4px #0005}
+    * { box-sizing: border-box; }
+    html, body, #map { height: 100%; width: 100%; margin: 0; }
+    body { font: 16px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18212b; }
+    #map { background: #e8edf1; }
+    .panel {
+      position: absolute; z-index: 1000; top: max(10px, env(safe-area-inset-top));
+      left: 10px; right: 10px; max-width: 440px; margin: auto;
+      padding: 12px; background: #fff; border-radius: 12px;
+      box-shadow: 0 2px 14px #0003;
+    }
+    #status { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+    #privacy { font-size: 12px; line-height: 1.45; margin: 0 0 9px; color: #394553; }
+    #nick-row { display: flex; gap: 8px; margin: 8px 0; }
+    #nickname { min-width: 0; flex: 1; padding: 9px; border: 1px solid #aab4bf; border-radius: 8px; font-size: 15px; }
+    button { border: 0; border-radius: 8px; padding: 9px 14px; background: #1769aa; color: white; font-weight: 600; font-size: 15px; }
+    button[disabled] { opacity: .5; }
+    button.stop { background: #a52d2d; }
+    .person-label { padding: 2px 6px; border: 1px solid #1976d2; border-radius: 5px; background: #fff; color: #17212b; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 4px #0005; }
+    .my-location-dot { width: 18px; height: 18px; border: 3px solid #fff; border-radius: 50%; background: #1685ff; box-shadow: 0 1px 6px #0008; }
   </style>
   <script>
-    // 网页端 JS API 必须在加载地图前设置安全密钥。生产环境建议改由服务端代理保护。
+    // 高德 JS API 安全密钥。请在高德控制台限制允许使用的域名。
     window._AMapSecurityConfig = { securityJsCode: 'f1da48015345c6919a90d97f03a85abb' };
   </script>
   <script src="https://webapi.amap.com/loader.js"></script>
   <script src="https://cdn.goeasy.io/goeasy-2.13.24.min.js"></script>
 </head>
 <body>
-  <div id="map" aria-label="共享位置地图"></div>
+  <div id="map" aria-label="位置地图"></div>
   <section class="panel" aria-live="polite">
-    <p id="status">正在连接地图和共享服务…</p>
-    <p id="privacy">先设置昵称，再点击开始共享。只有开启后浏览器才请求定位并向频道发送位置；频道订阅者能看到位置。请仅与可信的人共享。</p>
-    <div id="nick-row"><input id="nickname" maxlength="24" autocomplete="nickname" placeholder="进入前设置昵称" aria-label="昵称"><button id="save-name" type="button">进入</button></div>
+    <p id="status">正在加载地图，准备获取本机位置…</p>
+    <p id="privacy">打开网页后会请求定位权限，并仅在本机地图显示你的位置。设置昵称并点击“开始共享”后，才会向共享频道发送位置；停止共享后，本机定位仍会继续。</p>
+    <div id="nick-row">
+      <input id="nickname" maxlength="24" autocomplete="nickname" placeholder="共享前设置昵称" aria-label="昵称">
+      <button id="save-name" type="button">进入</button>
+    </div>
     <button id="toggle" type="button" disabled>开始共享</button>
   </section>
+
   <script>
-  (()=>{
+  (() => {
     'use strict';
-    const AMAP_KEY='984870ae22ff89b735ec1ab6cfad4f4b';
-    const GOEASY_APPKEY='BC-f1ff4e6bed37470499ac5b78fd38f9fc';
-    const GOEASY_HOST='singapore.goeasy.io';
-    const CHANNEL='location-share-001';
-    const EXPIRE_MS=30000, ID_KEY='location-share-device-id';
-    const statusEl=document.getElementById('status'), nameInput=document.getElementById('nickname');
-    const saveName=document.getElementById('save-name'), toggle=document.getElementById('toggle');
-    const markers=new Map();
-    let name=sessionStorage.getItem('location-share-nickname')||'', map=null, goeasy=null, watchId=null, sharing=false, subscribed=false, ownCircle=null;
-    nameInput.value=name; toggle.disabled=!name; if(name)saveName.textContent='修改';
-    function deviceId(){try{let id=localStorage.getItem(ID_KEY);if(!id){id=crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(ID_KEY,id)}return id}catch(_){return Math.random().toString(36).slice(2)+Date.now().toString(36)}}
-    const myId=deviceId();
-    function status(s){statusEl.textContent=s}
-    function valid(d){return d&&typeof d.id==='string'&&d.id.length<=100&&typeof d.nickname==='string'&&d.nickname.trim()&&d.nickname.length<=24&&Number.isFinite(d.lat)&&d.lat>=-90&&d.lat<=90&&Number.isFinite(d.lng)&&d.lng>=-180&&d.lng<=180&&Number.isFinite(d.accuracy)&&d.accuracy>=0&&d.accuracy<=100000&&Number.isFinite(d.updateTime)&&Math.abs(Date.now()-d.updateTime)<300000}
-    function receive(message){
-      let d;try{d=JSON.parse(message.content)}catch(_){return}if(!valid(d)||!map)return;
-      let e=markers.get(d.id);
-      if(!e){e={marker:new AMap.Marker({position:[d.lng,d.lat],anchor:'center',offset:new AMap.Pixel(0,0),content:'<div style="width:16px;height:16px;border:3px solid white;border-radius:50%;background:#1976d2;box-shadow:0 1px 5px #0008"></div>'}),receivedAt:0,updateTime:0};map.add(e.marker);markers.set(d.id,e)}
-      if(d.updateTime<e.updateTime)return;
-      // 手机 GPS 通常是 WGS-84；高德底图使用 GCJ-02。转换仅用于绘图，广播仍保留原始 GPS 坐标。
-      AMap.convertFrom([d.lng,d.lat],'gps',(convertStatus,result)=>{
-        const current=markers.get(d.id);if(!current||d.updateTime<current.updateTime)return;
-        if(convertStatus!=='complete'||!result||result.info!=='ok'||!result.locations||!result.locations[0]){
-          if(d.id===myId)status('高德坐标转换失败，暂时无法准确显示位置。');return;
+
+    const AMAP_KEY = '984870ae22ff89b735ec1ab6cfad4f4b';
+    const GOEASY_APPKEY = 'BC-f1ff4e6bed37470499ac5b78fd38f9fc';
+    const GOEASY_HOST = 'singapore.goeasy.io';
+    const CHANNEL = 'location-share-001';
+    const EXPIRE_MS = 30000;
+    const ID_KEY = 'location-share-device-id';
+    const NAME_KEY = 'location-share-nickname';
+
+    const statusEl = document.getElementById('status');
+    const nameInput = document.getElementById('nickname');
+    const saveName = document.getElementById('save-name');
+    const toggle = document.getElementById('toggle');
+
+    let name = sessionStorage.getItem(NAME_KEY) || '';
+    let myId = createDeviceId();
+    let map = null;
+    let AMapRef = null;
+    let goeasy = null;
+    let watchId = null;
+    let sharing = false;
+    let subscribed = false;
+    let connected = false;
+    let latestPosition = null;
+    let myMarker = null;
+    let myCircle = null;
+    let hasCenteredOnMe = false;
+    const remoteMarkers = new Map();
+
+    nameInput.value = name;
+    if (name) saveName.textContent = '修改';
+    toggle.disabled = !name;
+
+    function createDeviceId() {
+      try {
+        let id = localStorage.getItem(ID_KEY);
+        if (!id) {
+          id = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+          localStorage.setItem(ID_KEY, id);
         }
-        const point=result.locations[0];current.marker.setPosition([point.lng,point.lat]);current.marker.setTitle(d.nickname);current.marker.setLabel({direction:'top',content:'<span class="person-label">'+escapeHtml(d.nickname)+'</span>'});current.receivedAt=Date.now();current.updateTime=d.updateTime;
-        if(d.id===myId){const r=Math.max(5,Math.min(d.accuracy,1000));if(!ownCircle){ownCircle=new AMap.Circle({center:[point.lng,point.lat],radius:r,strokeColor:'#3388ff',strokeOpacity:.5,strokeWeight:1,fillColor:'#3388ff',fillOpacity:.14});map.add(ownCircle)}else{ownCircle.setCenter([point.lng,point.lat]);ownCircle.setRadius(r)}if(map.getZoom()<17)map.setZoomAndCenter(17,[point.lng,point.lat])}
+        return id;
+      } catch (_) {
+        return Math.random().toString(36).slice(2) + Date.now().toString(36);
+      }
+    }
+
+    function setStatus(message) {
+      statusEl.textContent = message;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+    }
+
+    function isValidLocation(data) {
+      return data &&
+        typeof data.id === 'string' &&
+        typeof data.nickname === 'string' &&
+        data.nickname.trim().length > 0 &&
+        Number.isFinite(data.lat) && data.lat >= -90 && data.lat <= 90 &&
+        Number.isFinite(data.lng) && data.lng >= -180 && data.lng <= 180 &&
+        Number.isFinite(data.accuracy) && data.accuracy >= 0 && data.accuracy <= 100000 &&
+        Number.isFinite(data.updateTime) && Math.abs(Date.now() - data.updateTime) < 300000;
+    }
+
+    function publishLatestPosition() {
+      if (!sharing || !subscribed || !latestPosition || !name) return;
+      const payload = {
+        id: myId,
+        nickname: name,
+        lat: latestPosition.lat,
+        lng: latestPosition.lng,
+        accuracy: latestPosition.accuracy,
+        updateTime: Date.now()
+      };
+      goeasy.pubsub.publish({
+        channel: CHANNEL,
+        message: JSON.stringify(payload),
+        onSuccess: () => {},
+        onFailed: error => setStatus('位置发送失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查网络'))
       });
     }
-    function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-    function send(lat,lng,accuracy){if(!sharing||!subscribed)return;goeasy.pubsub.publish({channel:CHANNEL,message:JSON.stringify({id:myId,nickname:name,lat,lng,accuracy,updateTime:Date.now()}),onSuccess:()=>{},onFailed:e=>status('发送失败：'+(e.errorCode||'请检查网络'))})}
-    function stop(reason){sharing=false;if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}toggle.textContent='开始共享';toggle.classList.remove('stop');status(reason||'已停止共享。')}
-    function start(){if(!navigator.geolocation){status('浏览器不支持定位。');return}if(!isSecureContext){status('定位需要通过 HTTPS 访问。');return}if(!sharing){sharing=true;toggle.textContent='停止共享';toggle.classList.add('stop');status('正在获取定位…');watchId=navigator.geolocation.watchPosition(p=>{if(!sharing)return;const lat=p.coords.latitude,lng=p.coords.longitude,accuracy=Number.isFinite(p.coords.accuracy)?p.coords.accuracy:1000,t=Date.now();receive({content:JSON.stringify({id:myId,nickname:name,lat,lng,accuracy,updateTime:t})});status('定位估算精度约 '+Math.round(accuracy)+' 米');send(lat,lng,accuracy)},e=>stop(e.code===1?'未获得定位权限。':e.code===2?'暂时无法获取位置。':'定位超时，请重试。'),{enableHighAccuracy:true,timeout:20000,maximumAge:0})}}
-    saveName.addEventListener('click',()=>{const v=nameInput.value.trim().replace(/[<>]/g,'').slice(0,24);if(!v){status('请先填写昵称。');nameInput.focus();return}name=v;sessionStorage.setItem('location-share-nickname',name);toggle.disabled=false;saveName.textContent='修改';status('昵称已设置。点击开始共享后才会发送位置。')});
-    toggle.addEventListener('click',()=>sharing?stop():start());window.addEventListener('pagehide',()=>stop('页面关闭，定位已停止。'));
-    setInterval(()=>{const now=Date.now();for(const[id,e]of markers)if(e.receivedAt&&now-e.receivedAt>EXPIRE_MS){map.remove(e.marker);markers.delete(id)}},5000);
-    AMapLoader.load({key:AMAP_KEY,version:'2.0',plugins:['AMap.Scale','AMap.ToolBar']}).then(AMap=>{
-      map=new AMap.Map('map',{zoom:4,center:[104.1954,35.8617],viewMode:'2D',mapStyle:'amap://styles/normal',zoomEnable:true,dragEnable:true});
-      map.addControl(new AMap.Scale());map.addControl(new AMap.ToolBar({position:{right:'10px',top:'80px'}}));
-    }).catch(()=>status('高德地图加载失败，请检查 Key、安全密钥和域名白名单。'));
-    if(!window.GoEasy){status('GoEasy SDK 加载失败。');return}
-    goeasy=GoEasy.getInstance({appkey:GOEASY_APPKEY,host:GOEASY_HOST});
-    goeasy.on(GoEasy.EVENT.CONNECT,()=>{goeasy.pubsub.subscribe({channel:CHANNEL,onMessage:receive,onSuccess:()=>{subscribed=true;status('地图与共享服务已连接；位置共享尚未开启。');if(sharing&&watchId===null)start()},onFailed:e=>{subscribed=false;status('频道订阅失败：'+(e.errorCode||''))}})});
-    goeasy.on(GoEasy.EVENT.CONNECT_FAILED,e=>{subscribed=false;status('GoEasy 连接失败：'+(e.errorCode||''))});
-    goeasy.on(GoEasy.EVENT.DISCONNECT,()=>{subscribed=false;if(sharing)stop('连接中断，已停止定位。');else status('共享服务连接中断。')});goeasy.connect();
-    if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+    function updateOwnLocation(position) {
+      const coords = position.coords;
+      const lat = coords.latitude;
+      const lng = coords.longitude;
+      const accuracy = Number.isFinite(coords.accuracy) ? coords.accuracy : 1000;
+      latestPosition = { lat, lng, accuracy };
+
+      if (!map || !AMapRef) return;
+
+      // GPS 原始坐标转换为高德地图使用的 GCJ-02 坐标，仅用于本机地图绘制。
+      AMapRef.convertFrom([lng, lat], 'gps', (convertStatus, result) => {
+        if (convertStatus !== 'complete' || !result || result.info !== 'ok' ||
+            !result.locations || !result.locations[0]) {
+          setStatus('已获取 GPS，但高德坐标转换失败；请检查地图 Key 和安全密钥。');
+          return;
+        }
+
+        const point = result.locations[0];
+        const mapPosition = [point.lng, point.lat];
+
+        if (!myMarker) {
+          myMarker = new AMapRef.Marker({
+            position: mapPosition,
+            anchor: 'center',
+            content: '<div class="my-location-dot" aria-label="我的位置"></div>',
+            title: '我的位置'
+          });
+          map.add(myMarker);
+        } else {
+          myMarker.setPosition(mapPosition);
+        }
+
+        const radius = Math.max(5, Math.min(accuracy, 1000));
+        if (!myCircle) {
+          myCircle = new AMapRef.Circle({
+            center: mapPosition,
+            radius,
+            strokeColor: '#1685ff',
+            strokeOpacity: 0.55,
+            strokeWeight: 1,
+            fillColor: '#1685ff',
+            fillOpacity: 0.16,
+            zIndex: 9
+          });
+          map.add(myCircle);
+        } else {
+          myCircle.setCenter(mapPosition);
+          myCircle.setRadius(radius);
+        }
+
+        if (!hasCenteredOnMe) {
+          map.setZoomAndCenter(16, mapPosition);
+          hasCenteredOnMe = true;
+        }
+
+        const accuracyText = Math.round(accuracy);
+        setStatus((sharing ? '正在共享' : '已定位（仅本机显示）') +
+          '；GPS 估算精度约 ' + accuracyText + ' 米。');
+      });
+
+      // 只有用户主动开启共享时才发布位置；本机定位始终独立运行。
+      publishLatestPosition();
+    }
+
+    function startLocalTracking() {
+      if (!navigator.geolocation) {
+        setStatus('当前浏览器不支持定位。');
+        return;
+      }
+      if (!window.isSecureContext) {
+        setStatus('定位需要通过 HTTPS 访问。请使用 GitHub Pages 的 https:// 地址。');
+        return;
+      }
+      if (watchId !== null) return;
+
+      setStatus('正在请求定位权限并获取本机位置…');
+      watchId = navigator.geolocation.watchPosition(
+        updateOwnLocation,
+        error => {
+          const message = error.code === 1 ? '未获得定位权限，请在浏览器设置中允许此网站访问位置。' :
+            error.code === 2 ? '暂时无法获取位置，请检查设备定位服务。' :
+            '定位超时，正在继续尝试获取位置。';
+          setStatus(message);
+          // watchPosition 会继续监听后续位置，不因单次超时而停止。
+        },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+      );
+    }
+
+    function stopLocalTracking() {
+      if (watchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    }
+
+    function startSharing() {
+      if (!name) {
+        setStatus('请先设置昵称。');
+        nameInput.focus();
+        return;
+      }
+      sharing = true;
+      toggle.textContent = '停止共享';
+      toggle.classList.add('stop');
+
+      if (!subscribed) {
+        setStatus('已开启共享，正在等待共享服务连接；本机定位仍会继续。');
+        return;
+      }
+      if (latestPosition) {
+        publishLatestPosition();
+        setStatus('已开启位置共享；本机定位持续更新。');
+      } else {
+        setStatus('已开启共享，正在等待首次 GPS 定位。');
+      }
+    }
+
+    function stopSharing() {
+      sharing = false;
+      toggle.textContent = '开始共享';
+      toggle.classList.remove('stop');
+      setStatus(latestPosition
+        ? '已停止共享；本机定位仍在持续更新，其他人不会收到新位置。'
+        : '已停止共享；本机定位仍会继续尝试获取。');
+    }
+
+    function receiveRemote(message) {
+      let data;
+      try { data = JSON.parse(message.content); } catch (_) { return; }
+      if (!isValidLocation(data) || data.id === myId || !map || !AMapRef) return;
+
+      const existing = remoteMarkers.get(data.id);
+      if (existing && data.updateTime <= existing.updateTime) return;
+
+      AMapRef.convertFrom([data.lng, data.lat], 'gps', (convertStatus, result) => {
+        if (convertStatus !== 'complete' || !result || result.info !== 'ok' ||
+            !result.locations || !result.locations[0]) return;
+
+        const latest = remoteMarkers.get(data.id);
+        if (latest && data.updateTime <= latest.updateTime) return;
+
+        const point = result.locations[0];
+        let entry = remoteMarkers.get(data.id);
+        if (!entry) {
+          const marker = new AMapRef.Marker({
+            position: [point.lng, point.lat],
+            anchor: 'center',
+            content: '<div style="width:16px;height:16px;border:3px solid white;border-radius:50%;background:#1976d2;box-shadow:0 1px 5px #0008"></div>'
+          });
+          entry = { marker, receivedAt: Date.now(), updateTime: data.updateTime };
+          remoteMarkers.set(data.id, entry);
+          map.add(marker);
+        }
+        entry.marker.setPosition([point.lng, point.lat]);
+        entry.marker.setTitle(data.nickname);
+        entry.marker.setLabel({
+          direction: 'top',
+          content: '<span class="person-label">' + escapeHtml(data.nickname) + '</span>'
+        });
+        entry.receivedAt = Date.now();
+        entry.updateTime = data.updateTime;
+      });
+    }
+
+    saveName.addEventListener('click', () => {
+      const value = nameInput.value.trim().replace(/[<>]/g, '').slice(0, 24);
+      if (!value) {
+        setStatus('请先填写昵称。');
+        nameInput.focus();
+        return;
+      }
+      name = value;
+      sessionStorage.setItem(NAME_KEY, name);
+      toggle.disabled = false;
+      saveName.textContent = '修改';
+      setStatus(latestPosition
+        ? '昵称已设置。本机定位正常；点击“开始共享”才会向其他设备发送位置。'
+        : '昵称已设置。正在获取本机位置；点击“开始共享”才会发送位置。');
+    });
+
+    toggle.addEventListener('click', () => {
+      if (sharing) stopSharing();
+      else startSharing();
+    });
+
+    // 清理远端超过有效期的标记；本机标记不受影响。
+    setInterval(() => {
+      const now = Date.now();
+      for (const [id, entry] of remoteMarkers) {
+        if (now - entry.receivedAt > EXPIRE_MS) {
+          map.remove(entry.marker);
+          remoteMarkers.delete(id);
+        }
+      }
+    }, 5000);
+
+    // 先初始化地图，再启动本机定位，避免定位回调早于地图初始化而丢失。
+    if (!window.AMapLoader) {
+      setStatus('高德地图加载器未能加载，请检查网络或脚本地址。');
+    } else {
+      AMapLoader.load({
+        key: AMAP_KEY,
+        version: '2.0',
+        plugins: ['AMap.Scale', 'AMap.ToolBar']
+      }).then(AMap => {
+        AMapRef = AMap;
+        map = new AMap.Map('map', {
+          zoom: 4,
+          center: [104.1954, 35.8617],
+          viewMode: '2D',
+          mapStyle: 'amap://styles/normal',
+          zoomEnable: true,
+          dragEnable: true
+        });
+        map.addControl(new AMap.Scale());
+        map.addControl(new AMap.ToolBar({ position: { right: '10px', top: '80px' } }));
+        startLocalTracking();
+      }).catch(error => {
+        console.error('AMap initialization failed:', error);
+        setStatus('高德地图加载失败，请检查 Key、安全密钥、域名白名单和网络。');
+      });
+    }
+
+    // 共享服务只负责远端订阅/发布，不控制本机 GPS 是否运行。
+    if (!window.GoEasy) {
+      setStatus('GoEasy SDK 加载失败；本机地图定位仍可独立使用。');
+    } else {
+      goeasy = GoEasy.getInstance({ appkey: GOEASY_APPKEY, host: GOEASY_HOST, modules: ['pubsub'] });
+      goeasy.on(GoEasy.EVENT.CONNECT, () => {
+        connected = true;
+        goeasy.pubsub.subscribe({
+          channel: CHANNEL,
+          onMessage: receiveRemote,
+          onSuccess: () => {
+            subscribed = true;
+            if (sharing && latestPosition) publishLatestPosition();
+            if (!latestPosition) setStatus('共享服务已连接，正在等待本机 GPS 定位。');
+            else if (!sharing) setStatus('地图与共享服务已连接；本机定位正常，尚未开启共享。');
+          },
+          onFailed: error => {
+            subscribed = false;
+            setStatus('共享频道订阅失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查频道配置'));
+          }
+        });
+      });
+      goeasy.on(GoEasy.EVENT.CONNECT_FAILED, error => {
+        connected = false;
+        subscribed = false;
+        setStatus('共享服务连接失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '请检查网络') + '；本机定位不受影响。');
+      });
+      goeasy.on(GoEasy.EVENT.DISCONNECT, () => {
+        connected = false;
+        subscribed = false;
+        if (sharing) {
+          setStatus('共享服务连接中断；共享状态保留，等待服务恢复。本机定位继续运行。');
+        } else {
+          setStatus('共享服务连接中断；本机定位继续运行。');
+        }
+      });
+      goeasy.connect({
+        onSuccess: () => {
+          connected = true;
+          setStatus('GoEasy 已连接，正在订阅共享频道…');
+        },
+        onFailed: error => {
+          connected = false;
+          subscribed = false;
+          setStatus('GoEasy 连接失败：' + (error.code || error.errorCode || '') + ' ' + (error.content || '') + '；本机定位不受影响。');
+        }
+      });
+    }
+
+    // 页面离开时停止后台 GPS；重新打开页面会自动重新定位。
+    window.addEventListener('pagehide', () => {
+      sharing = false;
+      stopLocalTracking();
+    });
+
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then(registration => registration.update())
+          .catch(error => console.warn('Service worker registration failed:', error));
+      });
+    }
   })();
   </script>
 </body>
