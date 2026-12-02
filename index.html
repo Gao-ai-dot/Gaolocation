@@ -35,7 +35,7 @@
     'use strict';
     const AMAP_KEY='984870ae22ff89b735ec1ab6cfad4f4b';
     const GOEASY_APPKEY='BC-f1ff4e6bed37470499ac5b78fd38f9fc';
-    const GOEASY_HOST='singapore.goeasy.io';
+    const GOEASY_HOST='hangzhou.goeasy.io';
     const CHANNEL='location-share-001';
     const EXPIRE_MS=30000, ID_KEY='location-share-device-id';
     const statusEl=document.getElementById('status'), nameInput=document.getElementById('nickname');
@@ -75,16 +75,9 @@
     }).catch(()=>status('高德地图加载失败，请检查 Key、安全密钥和域名白名单。'));
     if(!window.GoEasy){status('GoEasy SDK 加载失败。');return}
     goeasy=GoEasy.getInstance({appkey:GOEASY_APPKEY,host:GOEASY_HOST,modules:['pubsub']});
-    goeasy.connect({
-      onSuccess:()=>{
-        status('GoEasy 连接成功，正在订阅共享频道…');
-        goeasy.pubsub.subscribe({channel:CHANNEL,onMessage:receive,
-          onSuccess:()=>{subscribed=true;status('频道订阅成功；设置昵称并开始共享后，对方即可看到位置。');if(sharing&&watchId===null)start()},
-          onFailed:e=>{subscribed=false;status('频道订阅失败：'+(e.code||e.errorCode||e.content||'请检查频道和 Key 权限'))}
-        });
-      },
-      onFailed:e=>{subscribed=false;status('GoEasy 连接失败：'+(e.code||e.errorCode||e.content||'请检查网络、Host 和 AppKey'))}
-    });
+    goeasy.on(GoEasy.EVENT.CONNECT,()=>{goeasy.pubsub.subscribe({channel:CHANNEL,onMessage:receive,onSuccess:()=>{subscribed=true;status('地图与共享服务已连接；位置共享尚未开启。');if(sharing&&watchId===null)start()},onFailed:e=>{subscribed=false;status('频道订阅失败：'+(e.errorCode||''))}})});
+    goeasy.on(GoEasy.EVENT.CONNECT_FAILED,e=>{subscribed=false;status('GoEasy 连接失败：'+(e.errorCode||''))});
+    goeasy.on(GoEasy.EVENT.DISCONNECT,()=>{subscribed=false;if(sharing)stop('连接中断，已停止定位。');else status('共享服务连接中断。')});goeasy.connect();
     if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
   })();
   </script>
