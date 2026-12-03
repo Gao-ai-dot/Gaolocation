@@ -2,7 +2,7 @@
   "id": "./",
   "name": "多人位置共享",
   "short_name": "位置共享",
-  "description": "位置共享",
+  "description": "打开后自动定位本机；仅在用户主动开启后共享位置",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -10,7 +10,15 @@
   "theme_color": "#1769aa",
   "lang": "zh-CN",
   "icons": [
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
   ]
 }
